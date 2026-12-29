@@ -32,6 +32,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "start:guest-device": "node dist/guest-device/main.js",
+    "dev:guest-device": "node --watch src/guest-device/main.ts | pino-pretty"
   }
 }

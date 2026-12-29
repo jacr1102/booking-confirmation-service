@@ -1,11 +1,13 @@
-import path from 'node:path';
+import {
+  InvalidConfigurationError,
+  readInteger,
+  readServerConfig,
+  type Environment,
+  type ServerConfig,
+} from '../shared/environment.ts';
 
-export interface AppConfig {
-  readonly host: string;
-  readonly port: number;
-  readonly guestDevicePort: number;
-  readonly dataDirectory: string;
-  readonly logLevel: string;
+export interface AppConfig extends ServerConfig {
+  readonly guestDeviceUrl: string;
   readonly worker: WorkerConfig;
   readonly retry: RetryConfig;
 }
@@ -21,25 +23,15 @@ export interface RetryConfig {
   readonly maxDelayMs: number;
 }
 
-export class InvalidConfigurationError extends Error {
-  override readonly name = 'InvalidConfigurationError';
-}
-
 /** Largest delay Node.js timers accept; larger values silently become 1 ms. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
-const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
 /** A lease this many times the delivery timeout leaves room to persist the outcome. */
 const MIN_LEASE_TO_TIMEOUT_RATIO = 2;
 
-type Environment = Readonly<Record<string, string | undefined>>;
-
 export function loadConfig(env: Environment): AppConfig {
   const config: AppConfig = {
-    host: env['HOST'] ?? '127.0.0.1',
-    port: readInteger(env, 'PORT', 3000, 0, 65_535),
-    guestDevicePort: readInteger(env, 'GUEST_DEVICE_PORT', 3001, 0, 65_535),
-    dataDirectory: path.resolve(env['DATA_DIR'] ?? 'data'),
-    logLevel: env['LOG_LEVEL'] ?? 'info',
+    ...readServerConfig(env, 3000),
+    guestDeviceUrl: env['GUEST_DEVICE_URL'] ?? 'http://127.0.0.1:3001',
     worker: {
       pollIntervalMs: readInteger(env, 'WORKER_POLL_INTERVAL_MS', 1_000, 1, MAX_TIMER_MS),
       deliveryTimeoutMs: readInteger(env, 'DELIVERY_TIMEOUT_MS', 5_000, 1, MAX_TIMER_MS),
@@ -51,8 +43,8 @@ export function loadConfig(env: Environment): AppConfig {
     },
   };
 
-  if (!LOG_LEVELS.includes(config.logLevel)) {
-    throw new InvalidConfigurationError(`LOG_LEVEL must be one of: ${LOG_LEVELS.join(', ')}`);
+  if (!/^https?:$/.test(URL.parse(config.guestDeviceUrl)?.protocol ?? '')) {
+    throw new InvalidConfigurationError('GUEST_DEVICE_URL must be an HTTP URL');
   }
   const { claimLeaseMs, deliveryTimeoutMs } = config.worker;
   if (claimLeaseMs < deliveryTimeoutMs * MIN_LEASE_TO_TIMEOUT_RATIO) {
@@ -66,24 +58,4 @@ export function loadConfig(env: Environment): AppConfig {
     );
   }
   return config;
-}
-
-function readInteger(
-  env: Environment,
-  name: string,
-  defaultValue: number,
-  minimum: number,
-  maximum: number,
-): number {
-  const rawValue = env[name];
-  if (rawValue === undefined) {
-    return defaultValue;
-  }
-  const value = Number(rawValue);
-  if (rawValue.trim() === '' || !Number.isInteger(value) || value < minimum || value > maximum) {
-    throw new InvalidConfigurationError(
-      `${name} must be an integer between ${minimum} and ${maximum}`,
-    );
-  }
-  return value;
 }

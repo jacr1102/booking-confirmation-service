@@ -8,8 +8,8 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.ts'],
       reporter: ['text', 'html'],
-      // Business logic must stay above 90%; main.ts is exercised by the process-crash test,
-      // which runs in a child process and is therefore reported here as uncovered.
+      // Business logic must stay above 90%. The entry points are exercised by the process-crash test,
+      // which runs in child processes, so main.ts and run-program.ts are reported here as uncovered.
       thresholds: { statements: 90, branches: 90, functions: 90, lines: 90 },
     },
   },
