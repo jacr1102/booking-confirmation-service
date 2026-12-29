@@ -1,0 +1,29 @@
+services:
+  # Booking API, delivery worker and simulated guest device, in one process.
+  # The JSON files support a single process only: do not scale this service.
+  app:
+    build:
+      context: .
+      target: runtime
+    ports:
+      - '127.0.0.1:3000:3000' # booking API
+      - '127.0.0.1:3001:3001' # simulated guest device
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      DELIVERY_TIMEOUT_MS: ${DELIVERY_TIMEOUT_MS:-5000}
+      CLAIM_LEASE_MS: ${CLAIM_LEASE_MS:-30000}
+      RETRY_INITIAL_DELAY_MS: ${RETRY_INITIAL_DELAY_MS:-2000}
+      RETRY_MAX_DELAY_MS: ${RETRY_MAX_DELAY_MS:-60000}
+    volumes:
+      - app-data:/app/data
+    restart: unless-stopped
+
+  tests:
+    build:
+      context: .
+      target: test
+    profiles: [test]
+
+volumes:
+  app-data:
