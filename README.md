@@ -221,6 +221,10 @@ This project was built with Claude (Anthropic) through Claude Code.
 
 ## TIME SPENT
 
-About **17 minutes** of measured implementation time: coding, tests, Docker verification and this document, all done with AI assistance.
+About **1 hour 17 minutes** so far, against the four-hour limit:
 
-This does not include the time the developer spent beforehand on the design and the written brief, or on reviewing the result.
+| Work                                                                             | Time                     |
+| -------------------------------------------------------------------------------- | ------------------------ |
+| Design and written brief, by the developer                                       | about 1 hour             |
+| Implementation, tests, Docker verification and documentation, with AI assistance | about 17 minutes         |
+| Review and manual testing, by the developer                                      | in progress, to be added |
