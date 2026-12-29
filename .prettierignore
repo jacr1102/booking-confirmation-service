@@ -1,0 +1,5 @@
+dist/
+coverage/
+data/
+web/
+package-lock.json
