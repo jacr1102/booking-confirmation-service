@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { isRecord } from '../../src/shared/type-guards.ts';
-import { ANA } from '../support/booking-backend.ts';
+import { SAMPLE_BOOKING } from '../support/booking-backend.ts';
 import { atLeast, requestJson, setConnectivity } from '../support/http-client.ts';
 import { createTemporaryDirectory } from '../support/temporary-directory.ts';
 
@@ -71,7 +71,7 @@ describe('real process crash', { timeout: 30_000 }, () => {
       const directory = await createTemporaryDirectory();
       const crashed = await startProcess(directory);
       await setConnectivity(crashed.guest, mode);
-      await requestJson('POST', `${crashed.api}/bookings`, ANA);
+      await requestJson('POST', `${crashed.api}/bookings`, SAMPLE_BOOKING);
       await waitForDelivery(crashed.api, { attempts: atLeast(2) });
       const inboxBeforeCrash = await requestJson('GET', `${crashed.guest}/messages`);
       await crashed.stop('SIGKILL');

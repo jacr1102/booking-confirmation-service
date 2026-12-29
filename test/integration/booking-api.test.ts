@@ -1,7 +1,11 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { Booking } from '../../src/domain/booking.ts';
-import { ANA, createBookingBackend, type BookingBackend } from '../support/booking-backend.ts';
+import {
+  SAMPLE_BOOKING,
+  createBookingBackend,
+  type BookingBackend,
+} from '../support/booking-backend.ts';
 import { createTemporaryDirectory } from '../support/temporary-directory.ts';
 
 const post = (backend: BookingBackend, payload: object) =>
@@ -21,12 +25,12 @@ describe('POST /bookings', () => {
   it('persists the booking together with its pending delivery job', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
-    const response = await post(backend, ANA);
+    const response = await post(backend, SAMPLE_BOOKING);
 
     expect(response.statusCode).toBe(201);
     const state = await backend.store.read();
     expect(state.bookings).toHaveLength(1);
-    expect(state.bookings[0]).toMatchObject(ANA);
+    expect(state.bookings[0]).toMatchObject(SAMPLE_BOOKING);
     expect(state.deliveryJobs).toEqual([
       {
         id: 'delivery-1',
@@ -41,22 +45,22 @@ describe('POST /bookings', () => {
   it('never returns the confirmation code', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
-    const created = await post(backend, ANA);
-    const repeated = await post(backend, ANA);
+    const created = await post(backend, SAMPLE_BOOKING);
+    const repeated = await post(backend, SAMPLE_BOOKING);
 
     const { confirmationCode } = await storedBooking(backend);
     for (const response of [created, repeated]) {
-      expect(response.json()).toEqual({ ...ANA, createdAt: '2030-01-01T00:00:00.000Z' });
+      expect(response.json()).toEqual({ ...SAMPLE_BOOKING, createdAt: '2030-01-01T00:00:00.000Z' });
       expect(response.body).not.toContain(confirmationCode);
     }
   });
 
   it('returns the original booking when the same request is repeated', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
-    await post(backend, ANA);
+    await post(backend, SAMPLE_BOOKING);
     const before = await backend.store.read();
 
-    const response = await post(backend, ANA);
+    const response = await post(backend, SAMPLE_BOOKING);
 
     expect(response.statusCode).toBe(200);
     expect(await backend.store.read()).toEqual(before);
@@ -65,7 +69,9 @@ describe('POST /bookings', () => {
   it('creates one booking when identical requests arrive concurrently', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
-    const responses = await Promise.all(Array.from({ length: 10 }, () => post(backend, ANA)));
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () => post(backend, SAMPLE_BOOKING)),
+    );
 
     expect(responses.filter(({ statusCode }) => statusCode === 201)).toHaveLength(1);
     expect(responses.filter(({ statusCode }) => statusCode === 200)).toHaveLength(9);
@@ -76,13 +82,13 @@ describe('POST /bookings', () => {
 
   it('rejects a known reservation with different data', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
-    await post(backend, ANA);
+    await post(backend, SAMPLE_BOOKING);
 
-    const response = await post(backend, { ...ANA, guest: 'luis@example.com' });
+    const response = await post(backend, { ...SAMPLE_BOOKING, guest: 'luis@example.com' });
 
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ error: { code: 'RESERVATION_CONFLICT' } });
-    expect((await storedBooking(backend)).guest).toBe(ANA.guest);
+    expect((await storedBooking(backend)).guest).toBe(SAMPLE_BOOKING.guest);
   });
 
   it('gives concurrent bookings distinct codes', async () => {
@@ -90,7 +96,7 @@ describe('POST /bookings', () => {
 
     const responses = await Promise.all(
       Array.from({ length: 30 }, (_, index) =>
-        post(backend, { reservationId: `R${index}`, guest: 'ana@example.com' }),
+        post(backend, { reservationId: `R${index}`, guest: 'jonathan@example.com' }),
       ),
     );
 
@@ -105,8 +111,8 @@ describe('POST /bookings', () => {
     const backend = await createBookingBackend(await createTemporaryDirectory(), { generateCode });
 
     await Promise.all([
-      post(backend, { ...ANA, reservationId: 'R1' }),
-      post(backend, { ...ANA, reservationId: 'R2' }),
+      post(backend, { ...SAMPLE_BOOKING, reservationId: 'R1' }),
+      post(backend, { ...SAMPLE_BOOKING, reservationId: 'R2' }),
     ]);
 
     const { bookings } = await backend.store.read();
@@ -117,9 +123,9 @@ describe('POST /bookings', () => {
     const backend = await createBookingBackend(await createTemporaryDirectory(), {
       generateCode: () => 'AAAAA',
     });
-    await post(backend, { ...ANA, reservationId: 'R1' });
+    await post(backend, { ...SAMPLE_BOOKING, reservationId: 'R1' });
 
-    const response = await post(backend, { ...ANA, reservationId: 'R2' });
+    const response = await post(backend, { ...SAMPLE_BOOKING, reservationId: 'R2' });
 
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ error: { code: 'CONFIRMATION_CODE_UNAVAILABLE' } });
@@ -130,10 +136,10 @@ describe('POST /bookings', () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
     await mkdir(`${backend.stateFile}.tmp`);
 
-    const failed = await post(backend, ANA);
+    const failed = await post(backend, SAMPLE_BOOKING);
     const stateAfterFailure = await backend.store.read();
     await rm(`${backend.stateFile}.tmp`, { recursive: true });
-    const retried = await post(backend, ANA);
+    const retried = await post(backend, SAMPLE_BOOKING);
 
     expect(failed.statusCode).toBe(500);
     expect(failed.json()).toEqual({
@@ -145,12 +151,12 @@ describe('POST /bookings', () => {
 
   it.each([
     ['a missing guest', { reservationId: 'R1' }],
-    ['a missing reservationId', { guest: 'ana@example.com' }],
-    ['an empty reservationId', { ...ANA, reservationId: '' }],
-    ['a reservationId with spaces', { ...ANA, reservationId: 'R 1' }],
-    ['a blank guest', { ...ANA, guest: '   ' }],
-    ['a value of the wrong type', { ...ANA, reservationId: 123 }],
-    ['an unknown property', { ...ANA, confirmationCode: 'AAAAA' }],
+    ['a missing reservationId', { guest: 'jonathan@example.com' }],
+    ['an empty reservationId', { ...SAMPLE_BOOKING, reservationId: '' }],
+    ['a reservationId with spaces', { ...SAMPLE_BOOKING, reservationId: 'R 1' }],
+    ['a blank guest', { ...SAMPLE_BOOKING, guest: '   ' }],
+    ['a value of the wrong type', { ...SAMPLE_BOOKING, reservationId: 123 }],
+    ['an unknown property', { ...SAMPLE_BOOKING, confirmationCode: 'AAAAA' }],
   ])('rejects %s', async (_description, payload) => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
@@ -181,13 +187,13 @@ describe('GET /:code', () => {
     const backend = await createBookingBackend(await createTemporaryDirectory(), {
       generateCode: () => 'A2B34',
     });
-    await post(backend, ANA);
+    await post(backend, SAMPLE_BOOKING);
 
     const response = await get(backend, `/${code}`);
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      ...ANA,
+      ...SAMPLE_BOOKING,
       confirmationCode: 'A2B34',
       createdAt: '2030-01-01T00:00:00.000Z',
     });
@@ -196,13 +202,13 @@ describe('GET /:code', () => {
   it('still resolves the code after a restart', async () => {
     const directory = await createTemporaryDirectory();
     const original = await createBookingBackend(directory);
-    await post(original, ANA);
+    await post(original, SAMPLE_BOOKING);
     const { confirmationCode } = await storedBooking(original);
 
     const restarted = await createBookingBackend(directory);
     const response = await get(restarted, `/${confirmationCode}`);
 
-    expect(response.json()).toMatchObject(ANA);
+    expect(response.json()).toMatchObject(SAMPLE_BOOKING);
   });
 
   it('answers 404 for an unknown code', async () => {
@@ -224,7 +230,7 @@ describe('GET /:code', () => {
 describe('GET /bookings/:reservationId/delivery', () => {
   it('reports the delivery status without the confirmation code', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
-    await post(backend, ANA);
+    await post(backend, SAMPLE_BOOKING);
 
     const response = await get(backend, '/bookings/R123/delivery');
 

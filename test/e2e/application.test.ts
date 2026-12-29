@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { startApplication } from '../../src/composition-root.ts';
 import { loadConfig } from '../../src/config/config.ts';
 import { isRecord } from '../../src/shared/type-guards.ts';
-import { ANA, silentLogger } from '../support/booking-backend.ts';
+import { SAMPLE_BOOKING, silentLogger } from '../support/booking-backend.ts';
 import { atLeast, requestJson, setConnectivity } from '../support/http-client.ts';
 import { createTemporaryDirectory } from '../support/temporary-directory.ts';
 
@@ -25,7 +25,7 @@ async function start(directory: string) {
   return {
     stop: () => application.stop(),
     setMode: (mode: string) => setConnectivity(guestDeviceUrl, mode),
-    createBooking: () => requestJson('POST', `${bookingServiceUrl}/bookings`, ANA),
+    createBooking: () => requestJson('POST', `${bookingServiceUrl}/bookings`, SAMPLE_BOOKING),
     lookUp: async (code: string) => (await requestJson('GET', `${bookingServiceUrl}/${code}`)).body,
     delivery: async () =>
       (await requestJson('GET', `${bookingServiceUrl}/bookings/R123/delivery`)).body,
@@ -60,7 +60,9 @@ describe('the whole application over HTTP', () => {
 
     expect(created.status).toBe(201);
     expect(created.body).not.toHaveProperty('confirmationCode');
-    expect(await application.lookUp(firstCode(await application.inbox()))).toMatchObject(ANA);
+    expect(await application.lookUp(firstCode(await application.inbox()))).toMatchObject(
+      SAMPLE_BOOKING,
+    );
   });
 
   it('keeps retrying while the guest is offline and delivers once they return', async () => {

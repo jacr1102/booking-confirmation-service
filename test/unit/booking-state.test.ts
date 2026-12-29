@@ -4,7 +4,7 @@ import { isBookingState } from '../../src/persistence/booking-state.ts';
 const timestamp = '2030-01-01T00:00:00.000Z';
 const booking = {
   reservationId: 'R1',
-  guest: 'ana@example.com',
+  guest: 'jonathan@example.com',
   confirmationCode: 'AAAAA',
   createdAt: timestamp,
 };
