@@ -86,12 +86,14 @@ The phone reads only `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL`. Invalid values 
 
 ## API
 
-| Request                                 | Result                                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `POST /bookings`                        | `201` created, `200` identical request repeated, `400` invalid, `409` same ID with different data |
-| `GET /:code`                            | `200` booking details, `400` malformed code, `404` unknown code                                   |
-| `GET /bookings/:reservationId/delivery` | `200` status, attempts and next retry, without the code; `404` unknown reservation                |
-| `GET /health`                           | `200` when the server is up                                                                       |
+| Request                                        | Result                                                                                                           |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `POST /bookings`                               | `201` created, `200` identical request repeated, `400` invalid, `409` same ID with different data                |
+| `GET /:code`                                   | `200` booking details, `400` malformed code, `404` unknown code                                                  |
+| `GET /bookings/:reservationId/delivery`        | `200` status, attempts, next retry and attention flag, without the code; `404` unknown reservation               |
+| `POST /bookings/:reservationId/delivery/retry` | `202` the waiting delivery is due now; no effect if it is in progress or acknowledged; `404` unknown reservation |
+| `GET /deliveries/needing-attention`            | `200` unacknowledged deliveries with 10 or more failed attempts                                                  |
+| `GET /health`                                  | `200` when the server is up                                                                                      |
 
 `POST /bookings` can also answer `503` when no free code can be found. Every error has the same shape:
 
@@ -167,6 +169,17 @@ An expired claim can overlap with an attempt that is still running. That is safe
 
 Retries never stop before an acknowledgement.
 
+### When a delivery keeps failing: attention, not failure
+
+After **10 failed attempts**, about 2.5 to 5 minutes with the default delays, a delivery is flagged as needing attention. The worker logs it at error level, and the dashboard shows it with a **Retry now** button.
+
+- **The flag does not stop the retries.** The requirement is to keep trying until the confirmation arrives. Giving up after 10 attempts would lose the code of a guest who has no signal for half an hour.
+- **It is calculated from the attempt count, not stored**, so it cannot disagree with the job, and it disappears with the acknowledgement.
+- **Retry now** only makes the waiting job due. The worker still sends it, with the same `messageId`, so it cannot create a second confirmation.
+- **10 is a judgement call**, chosen to give a brief loss of connection time to resolve itself. It is a constant, `ATTENTION_THRESHOLD`.
+
+To see it within half a minute, shorten the waits: `RETRY_MAX_DELAY_MS=2000 docker compose up --build`.
+
 ### Receiving it once
 
 The network can deliver a message more than once: if an acknowledgement is lost, the sender cannot know that the message arrived. This is **at-least-once delivery with an idempotent receiver, not exactly-once delivery**. The device stores each `messageId` before it acknowledges, and it acknowledges a known ID again without showing it again. A known ID with different content is refused with `409`.
@@ -206,11 +219,11 @@ Most of these are tested by injecting a failure or by rebuilding the application
 
 Left out on purpose, with what production would need:
 
-- **Authentication, authorization and TLS.** `GET /:code` returns the guest's contact to anyone with a five-character code. Production needs a second factor such as the guest's last name, rate limiting against guessing, and less data in the response.
+- **Authentication, authorization and TLS.** Anyone who can reach the API can use every endpoint, including the manual retry. `GET /:code` returns the guest's contact to anyone with a five-character code. Production needs a second factor such as the guest's last name, rate limiting against guessing, and less data in the response.
 - **Several instances.** That needs a database with transactions and a unique index on the code. The claim and lease design carries over, for example with `SELECT … FOR UPDATE SKIP LOCKED`.
 - **Real channels** such as email, SMS or push, with signed messages. `DeliveryChannel` is the interface to implement.
 - **Parallel deliveries.** One worker sends one message at a time, so a device that hangs delays the others by up to the timeout. The oldest due job goes first, so none is starved.
-- **Expiry, alerts and metrics** for deliveries that stay unacknowledged for a long time, and removal of old records.
+- **Notifications and metrics** for deliveries that need attention, beyond the log and the dashboard. Also expiry and removal of old records.
 - **Encryption at rest.** The JSON files contain guest contacts and codes in plain text.
 
 ## AI LOG
@@ -225,16 +238,16 @@ How the work was divided:
 - **Direction.** The developer chose the architecture, the stack and the reliability rules after discussing them with ChatGPT. They are recorded in a detailed brief and in the standards in [CLAUDE.md](CLAUDE.md): JSON persistence with a mutex, a transactional outbox, claims with leases, Equal Jitter, and receiver-side deduplication.
 - **Generated by AI.** Claude Code wrote the source code, tests, Docker setup, dashboard and this document from that brief.
 - **Decisions made by Claude Code within the brief.** One type per delivery-job status, so that invalid field combinations do not compile. Connectivity simulated by closing sockets. No in-memory cache of the state. A minimum lease of twice the timeout. The delivery status endpoint. Case-insensitive lookup, because the challenge example uses a lowercase code and the brief asked for uppercase ones.
-- **Changed after the developer's review.** The guest device first ran inside the booking service's process. It is now a separate program and container.
+- **Changed after the developer's review.** The guest device first ran inside the booking service's process. It is now a separate program and container. The developer also asked for a limit of 10 attempts. After discussing it with Claude, this became a flag that needs a person's attention, because the challenge requires the retries to continue.
 - **Verification by AI.** Claude Code ran the type check, lint, tests, coverage and builds, started the Compose environment, and operated the dashboard in a browser.
 - **Corrected along the way.** Tests that waited for an exact attempt number depended on timing and now wait for a minimum. The dashboard's connection control could keep showing a mode that the device no longer had.
 
 ## TIME SPENT
 
-About **1 hour 30 minutes** so far, against the four-hour limit:
+About **1 hour 35 minutes** so far, against the four-hour limit:
 
 | Work                                                                           | Time                     |
 | ------------------------------------------------------------------------------ | ------------------------ |
 | Design and written brief, by the developer with ChatGPT                        | about 1 hour             |
-| Implementation, tests, Docker verification and documentation, with Claude Code | about 30 minutes         |
+| Implementation, tests, Docker verification and documentation, with Claude Code | about 35 minutes         |
 | Review and manual testing, by the developer                                    | in progress, to be added |
