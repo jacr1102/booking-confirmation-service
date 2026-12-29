@@ -34,7 +34,7 @@ export function registerErrorHandling(
   });
 }
 
-function sendError(reply: FastifyReply, statusCode: number, code: string, message: string) {
+export function sendError(reply: FastifyReply, statusCode: number, code: string, message: string) {
   const body: ErrorResponse = { error: { code, message } };
   return reply.status(statusCode).send(body);
 }

@@ -250,6 +250,15 @@ describe('service endpoints', () => {
     expect((await get(backend, '/health')).json()).toEqual({ status: 'ok' });
   });
 
+  it('answers malformed URLs with the common error format', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+
+    const response = await get(backend, '/%E0%A4%A');
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
+  });
+
   it('answers unknown routes with the common error format', async () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
