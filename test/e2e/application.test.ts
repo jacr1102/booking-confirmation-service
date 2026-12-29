@@ -119,6 +119,18 @@ describe('booking service and guest device over HTTP', () => {
     expect(await readInbox(restartedPhone)).toHaveLength(1);
   });
 
+  it('flags a delivery after ten failures but keeps retrying until it succeeds', async () => {
+    const { phone, service } = await startBoth();
+    await setConnectivity(phone.url, 'offline');
+
+    await createBooking(service);
+    await waitForDelivery(service, { needsAttention: true, attempts: atLeast(12) });
+    await setConnectivity(phone.url, 'online');
+    await waitForDelivery(service, { status: 'Acknowledged', needsAttention: false });
+
+    expect(await readInbox(phone)).toHaveLength(1);
+  });
+
   it('resumes a pending delivery after the service restarts', async () => {
     const { phone, service, serviceDirectory } = await startBoth();
     await setConnectivity(phone.url, 'offline');

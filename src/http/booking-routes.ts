@@ -38,14 +38,21 @@ const bookingDetailsSchema = {
 /** Claim details are internal and stay out of the response. */
 const deliveryStatusSchema = {
   type: 'object',
-  required: ['reservationId', 'status', 'attempts'],
+  required: ['reservationId', 'status', 'attempts', 'needsAttention'],
   properties: {
     reservationId: { type: 'string' },
     status: { type: 'string' },
     attempts: { type: 'integer' },
+    needsAttention: { type: 'boolean' },
     nextAttemptAt: { type: 'string' },
     acknowledgedAt: { type: 'string' },
   },
+};
+
+const reservationParamsSchema = {
+  type: 'object',
+  required: ['reservationId'],
+  properties: { reservationId: reservationIdSchema },
 };
 
 const errorResponses = { '4xx': errorResponseSchema, '5xx': errorResponseSchema };
@@ -74,15 +81,40 @@ export function registerBookingRoutes(app: FastifyInstance, bookingService: Book
     '/bookings/:reservationId/delivery',
     {
       schema: {
-        params: {
-          type: 'object',
-          required: ['reservationId'],
-          properties: { reservationId: reservationIdSchema },
-        },
+        params: reservationParamsSchema,
         response: { 200: deliveryStatusSchema, ...errorResponses },
       },
     },
     async (request) => bookingService.getDeliveryStatus(request.params.reservationId),
+  );
+
+  app.post<{ Params: { reservationId: string } }>(
+    '/bookings/:reservationId/delivery/retry',
+    {
+      schema: {
+        params: reservationParamsSchema,
+        response: { 202: deliveryStatusSchema, ...errorResponses },
+      },
+    },
+    async (request, reply) => {
+      const { reservationId } = request.params;
+      const delivery = await bookingService.retryDeliveryNow(reservationId);
+      request.log.info(
+        { reservationId, deliveryJobId: delivery.id, status: delivery.status },
+        'Immediate delivery retry requested',
+      );
+      return reply.status(202).send(delivery);
+    },
+  );
+
+  app.get(
+    '/deliveries/needing-attention',
+    {
+      schema: {
+        response: { 200: { type: 'array', items: deliveryStatusSchema }, ...errorResponses },
+      },
+    },
+    async () => bookingService.getDeliveriesNeedingAttention(),
   );
 
   app.get<{ Params: { code: string } }>(

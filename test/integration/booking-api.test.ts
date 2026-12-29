@@ -238,6 +238,7 @@ describe('GET /bookings/:reservationId/delivery', () => {
       reservationId: 'R123',
       status: 'Pending',
       attempts: 0,
+      needsAttention: false,
       nextAttemptAt: '2030-01-01T00:00:00.000Z',
     });
   });
@@ -246,6 +247,118 @@ describe('GET /bookings/:reservationId/delivery', () => {
     const backend = await createBookingBackend(await createTemporaryDirectory());
 
     expect((await get(backend, '/bookings/R999/delivery')).statusCode).toBe(404);
+  });
+});
+
+describe('deliveries that need attention', () => {
+  /** Fails the delivery of R123 the given number of times, one hour apart. */
+  async function failDelivery(backend: BookingBackend, times: number): Promise<void> {
+    const { clock, deliveryJobs } = backend;
+    for (let attempt = 1; attempt <= times; attempt += 1) {
+      clock.advance(HOUR_MS);
+      const claimToken = `claim-${attempt}`;
+      const leaseUntil = new Date(clock.now() + 1_000).toISOString();
+      await deliveryJobs.claimNextDue(clock.now(), { claimedBy: 'worker', claimToken, leaseUntil });
+      const nextAttemptAt = new Date(clock.now() + HOUR_MS).toISOString();
+      await deliveryJobs.scheduleRetry('delivery-1', claimToken, nextAttemptAt);
+    }
+  }
+
+  const HOUR_MS = 60 * 60 * 1_000;
+  const retry = (backend: BookingBackend) =>
+    backend.app.inject({ method: 'POST', url: '/bookings/R123/delivery/retry' });
+
+  it('flags a delivery at the tenth failed attempt, not before', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+
+    await failDelivery(backend, 9);
+    const afterNine = (await get(backend, '/deliveries/needing-attention')).json<unknown>();
+    await failDelivery(backend, 1);
+    const afterTen = (await get(backend, '/deliveries/needing-attention')).json<unknown>();
+
+    expect(afterNine).toEqual([]);
+    expect(afterTen).toEqual([
+      expect.objectContaining({
+        reservationId: 'R123',
+        status: 'Pending',
+        attempts: 10,
+        needsAttention: true,
+      }),
+    ]);
+  });
+
+  it('clears the flag once the delivery is acknowledged', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+    await failDelivery(backend, 10);
+
+    await backend.deliveryJobs.acknowledge('delivery-1', backend.clock.now());
+
+    expect((await get(backend, '/deliveries/needing-attention')).json()).toEqual([]);
+  });
+
+  it('makes a waiting delivery due at once, keeping its ID and attempt count', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+    await failDelivery(backend, 10);
+
+    const response = await retry(backend);
+
+    const now = new Date(backend.clock.now()).toISOString();
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({ attempts: 10, nextAttemptAt: now });
+    expect(await backend.deliveryJobs.findByReservationId('R123')).toMatchObject({
+      id: 'delivery-1',
+      status: 'Pending',
+      attempts: 10,
+      nextAttemptAt: now,
+    });
+  });
+
+  it('does not postpone a delivery that is already due', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+    const before = await backend.store.read();
+    backend.clock.advance(HOUR_MS);
+
+    await retry(backend);
+
+    expect(await backend.store.read()).toEqual(before);
+  });
+
+  it('leaves a delivery in progress to the worker that claimed it', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+    await backend.deliveryJobs.claimNextDue(backend.clock.now(), {
+      claimedBy: 'worker',
+      claimToken: 'claim-1',
+      leaseUntil: new Date(backend.clock.now() + HOUR_MS).toISOString(),
+    });
+    const before = await backend.store.read();
+
+    const response = await retry(backend);
+
+    expect(response.json()).toMatchObject({ status: 'Processing' });
+    expect(await backend.store.read()).toEqual(before);
+  });
+
+  it('never delivers an acknowledged confirmation again', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+    await post(backend, SAMPLE_BOOKING);
+    await backend.deliveryJobs.acknowledge('delivery-1', backend.clock.now());
+    const before = await backend.store.read();
+
+    const response = await retry(backend);
+
+    expect(response.json()).toMatchObject({ status: 'Acknowledged' });
+    expect(await backend.store.read()).toEqual(before);
+  });
+
+  it('answers 404 when the reservation does not exist', async () => {
+    const backend = await createBookingBackend(await createTemporaryDirectory());
+
+    expect((await retry(backend)).statusCode).toBe(404);
   });
 });
 

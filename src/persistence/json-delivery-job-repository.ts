@@ -2,6 +2,7 @@ import type { ClaimedDelivery, DeliveryJobRepository } from '../application/port
 import {
   acknowledgeJob,
   claimJob,
+  claimableFrom,
   isClaimedWith,
   rescheduleJob,
   selectNextClaimable,
@@ -57,9 +58,24 @@ export class JsonDeliveryJobRepository implements DeliveryJobRepository {
     });
   }
 
+  async retryNow(reservationId: string, now: number): Promise<DeliveryJob | undefined> {
+    return this.store.update<DeliveryJob | undefined>((state) => {
+      const job = state.deliveryJobs.find((item) => item.reservationId === reservationId);
+      if (job?.status !== 'Pending' || claimableFrom(job) <= now) {
+        return { result: job };
+      }
+      const dueJob = rescheduleJob(job, new Date(now).toISOString());
+      return { nextState: replaceJob(state, dueJob), result: dueJob };
+    });
+  }
+
   async findByReservationId(reservationId: string): Promise<DeliveryJob | undefined> {
     const { deliveryJobs } = await this.store.read();
     return deliveryJobs.find((job) => job.reservationId === reservationId);
+  }
+
+  async findAll(): Promise<readonly DeliveryJob[]> {
+    return (await this.store.read()).deliveryJobs;
   }
 }
 

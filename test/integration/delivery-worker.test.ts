@@ -215,6 +215,8 @@ const stubRepository = (
 ): DeliveryJobRepository => ({
   claimNextDue,
   acknowledge: vi.fn(),
+  retryNow: vi.fn(),
+  findAll: vi.fn(),
   scheduleRetry: vi.fn(),
   findByReservationId: vi.fn(),
 });

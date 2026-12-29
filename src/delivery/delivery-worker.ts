@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { ClaimedDelivery, DeliveryJobRepository } from '../application/ports.ts';
 import type { WorkerConfig } from '../config/config.ts';
+import { needsAttention } from '../domain/delivery-job.ts';
 import type { Clock } from '../shared/clock.ts';
 import type { DeliveryChannel } from './delivery-channel.ts';
 import type { RetryPolicy } from './retry-policy.ts';
@@ -105,10 +106,13 @@ export class DeliveryWorker {
       clock.now() + retryPolicy.nextDelayMs(job.attempts),
     ).toISOString();
     const isScheduled = await deliveryJobs.scheduleRetry(job.id, job.claimToken, nextAttemptAt);
-    if (isScheduled) {
-      logger.warn({ err: error, status: 'Pending', nextAttemptAt }, 'Delivery failed, retrying');
-    } else {
+    const details = { err: error, status: 'Pending', nextAttemptAt };
+    if (!isScheduled) {
       logger.warn({ err: error }, 'Delivery failed after its claim was lost, result ignored');
+    } else if (needsAttention({ ...job, status: 'Pending', nextAttemptAt })) {
+      logger.error(details, 'Delivery needs attention, still retrying');
+    } else {
+      logger.warn(details, 'Delivery failed, retrying');
     }
   }
 

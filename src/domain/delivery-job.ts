@@ -34,6 +34,21 @@ export interface Claim {
   readonly leaseUntil: string;
 }
 
+/**
+ * Failed attempts after which a person should look at a delivery. With the default backoff this
+ * takes about 2.5 to 5 minutes, enough for a brief loss of connection to resolve itself.
+ */
+export const ATTENTION_THRESHOLD = 10;
+
+/** Derived rather than stored. It only informs people: automatic retries continue regardless. */
+export function needsAttention(job: DeliveryJob): boolean {
+  if (job.status === 'Acknowledged') {
+    return false;
+  }
+  const failedAttempts = job.status === 'Processing' ? job.attempts - 1 : job.attempts;
+  return failedAttempts >= ATTENTION_THRESHOLD;
+}
+
 export function createDeliveryJob(
   id: string,
   reservationId: string,
@@ -93,7 +108,7 @@ export function isClaimedWith(job: DeliveryJob, claimToken: string): job is Proc
 }
 
 export function rescheduleJob(
-  job: ProcessingDeliveryJob,
+  job: UnacknowledgedDeliveryJob,
   nextAttemptAt: string,
 ): PendingDeliveryJob {
   return {

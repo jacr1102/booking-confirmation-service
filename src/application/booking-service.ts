@@ -1,9 +1,11 @@
 import { isSameBooking, type Booking, type BookingRequest } from '../domain/booking.ts';
 import { allocateUniqueCode, type ConfirmationCodeGenerator } from '../domain/confirmation-code.ts';
-import { createDeliveryJob, type DeliveryJob } from '../domain/delivery-job.ts';
+import { createDeliveryJob, needsAttention, type DeliveryJob } from '../domain/delivery-job.ts';
 import { BookingNotFoundError, ReservationConflictError } from '../domain/errors.ts';
 import type { Clock } from '../shared/clock.ts';
 import type { BookingRepository, CreateBookingOutcome, DeliveryJobRepository } from './ports.ts';
+
+export type DeliveryStatus = DeliveryJob & { readonly needsAttention: boolean };
 
 export interface BookingServiceDependencies {
   readonly bookings: BookingRepository;
@@ -52,11 +54,27 @@ export class BookingService {
     return booking;
   }
 
-  async getDeliveryStatus(reservationId: string): Promise<DeliveryJob> {
-    const job = await this.dependencies.deliveryJobs.findByReservationId(reservationId);
-    if (job === undefined) {
-      throw new BookingNotFoundError();
-    }
-    return job;
+  async getDeliveryStatus(reservationId: string): Promise<DeliveryStatus> {
+    return toDeliveryStatus(
+      await this.dependencies.deliveryJobs.findByReservationId(reservationId),
+    );
   }
+
+  /** Lets a person skip the current wait. The attempt itself is still made by the worker. */
+  async retryDeliveryNow(reservationId: string): Promise<DeliveryStatus> {
+    const { clock, deliveryJobs } = this.dependencies;
+    return toDeliveryStatus(await deliveryJobs.retryNow(reservationId, clock.now()));
+  }
+
+  async getDeliveriesNeedingAttention(): Promise<readonly DeliveryStatus[]> {
+    const jobs = await this.dependencies.deliveryJobs.findAll();
+    return jobs.filter(needsAttention).map(toDeliveryStatus);
+  }
+}
+
+function toDeliveryStatus(job: DeliveryJob | undefined): DeliveryStatus {
+  if (job === undefined) {
+    throw new BookingNotFoundError();
+  }
+  return { ...job, needsAttention: needsAttention(job) };
 }

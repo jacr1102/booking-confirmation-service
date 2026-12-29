@@ -43,5 +43,11 @@ export interface DeliveryJobRepository {
   acknowledge(jobId: string, now: number): Promise<boolean>;
   /** Returns false, changing nothing, when `claimToken` no longer owns the job. */
   scheduleRetry(jobId: string, claimToken: string, nextAttemptAt: string): Promise<boolean>;
+  /**
+   * Makes a pending job due at `now` unless it already is. A job that is being delivered or is
+   * acknowledged stays as it is. Returns the resulting job, or undefined if there is none.
+   */
+  retryNow(reservationId: string, now: number): Promise<DeliveryJob | undefined>;
   findByReservationId(reservationId: string): Promise<DeliveryJob | undefined>;
+  findAll(): Promise<readonly DeliveryJob[]>;
 }
