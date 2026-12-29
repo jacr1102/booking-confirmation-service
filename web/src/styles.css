@@ -1,0 +1,170 @@
+:root {
+  color-scheme: light;
+  --ink: #1f2933;
+  --muted: #52606d;
+  --line: #d9e2ec;
+  --accent: #0b6e4f;
+  font-family: system-ui, sans-serif;
+  color: var(--ink);
+  background: #f5f7fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+}
+
+h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+header p {
+  max-width: 60ch;
+  color: var(--muted);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+section {
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+form,
+label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+form {
+  gap: 0.75rem;
+}
+
+input:not([type='radio']) {
+  padding: 0.5rem;
+  font: inherit;
+  border: 1px solid #9fb3c8;
+  border-radius: 0.25rem;
+}
+
+button {
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+fieldset {
+  margin: 0 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  padding: 0.25rem 0;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.75rem;
+  background: #f0f4f8;
+  border-radius: 0.25rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[role='alert'] {
+  color: #ab091e;
+}
+
+.delivery {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.delivery p {
+  margin: 0;
+}
+
+.badge {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.875rem;
+  background: #fdf0c8;
+  border-radius: 1rem;
+}
+
+.badge.acknowledged {
+  background: #c6f0dc;
+}
+
+.message {
+  margin-bottom: 0.5rem;
+  padding: 0.75rem;
+  background: #e8f5ef;
+  border-radius: 0.5rem;
+}
+
+.message strong {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.1em;
+}

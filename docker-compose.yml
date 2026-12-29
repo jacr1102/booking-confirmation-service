@@ -19,9 +19,27 @@ services:
       - app-data:/app/data
     restart: unless-stopped
 
+  # Optional dashboard. It only talks to the two HTTP APIs above.
+  web:
+    build:
+      context: web
+      target: runtime
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
   tests:
     build:
       context: .
+      target: test
+    profiles: [test]
+
+  web-tests:
+    build:
+      context: web
       target: test
     profiles: [test]
 
