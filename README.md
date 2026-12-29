@@ -35,9 +35,9 @@ Requires Node.js 22.18 or later (Docker uses 24 LTS).
 npm ci
 npm run dev:guest-device  # terminal 1: simulated phone
 npm run dev               # terminal 2: booking API and worker, state in ./data
-npm test                 # or: npm run test:coverage, npm run typecheck, npm run lint
+npm test                  # or: npm run test:coverage, npm run typecheck, npm run lint
 
-cd web && npm ci         # optional dashboard, on http://localhost:5173
+cd web && npm ci          # optional dashboard, on http://localhost:5173
 npm run dev
 ```
 
@@ -54,7 +54,8 @@ curl -X POST localhost:3000/bookings -H 'content-type: application/json' \
 # 3. The worker keeps retrying, waiting longer each time
 curl localhost:3000/bookings/R123/delivery
 
-# 4. The phone returns, and the confirmation arrives once
+# 4. The phone returns, and the next retry delivers the confirmation once.
+#    Repeat the second command until the message appears
 curl -X PUT localhost:3001/connectivity -H 'content-type: application/json' -d '{"mode":"online"}'
 curl localhost:3001/messages
 
@@ -244,10 +245,12 @@ How the work was divided:
 
 ## TIME SPENT
 
-About **1 hour 35 minutes** so far, against the four-hour limit:
+About **2 hours 55 minutes** so far, against the four-hour limit:
 
-| Work                                                                           | Time                     |
-| ------------------------------------------------------------------------------ | ------------------------ |
-| Design and written brief, by the developer with ChatGPT                        | about 1 hour             |
-| Implementation, tests, Docker verification and documentation, with Claude Code | about 35 minutes         |
-| Review and manual testing, by the developer                                    | in progress, to be added |
+| Work                                                                                                   | Time                    |
+| ------------------------------------------------------------------------------------------------------ | ----------------------- |
+| Design and written brief, by the developer with ChatGPT                                                | about 1 hour            |
+| Implementation with Claude Code, alongside the developer's testing, feedback and the resulting changes | about 1 hour 55 minutes |
+| Final manual review of the pull request, by the developer                                              | pending, to be added    |
+
+The second row is elapsed time from start to finish, with few pauses. Claude Code was working for roughly 40 of those minutes.
