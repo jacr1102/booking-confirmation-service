@@ -25,7 +25,7 @@ docker compose run --rm --build tests
 docker compose run --rm --build web-tests
 ```
 
-State lives in the `app-data` volume and survives `docker compose down`. Delete it with `docker compose down -v`.
+State lives in the `api-data` and `guest-device-data` volumes and survives `docker compose down`. Delete it with `docker compose down -v`.
 
 ### Without Docker
 
@@ -33,7 +33,8 @@ Requires Node.js 22.18 or later (Docker uses 24 LTS).
 
 ```sh
 npm ci
-npm run dev              # booking API and guest device, state in ./data
+npm run dev:guest-device  # terminal 1: simulated phone
+npm run dev               # terminal 2: booking API and worker, state in ./data
 npm test                 # or: npm run test:coverage, npm run typecheck, npm run lint
 
 cd web && npm ci         # optional dashboard, on http://localhost:5173
@@ -62,24 +63,26 @@ curl localhost:3001/messages
 curl localhost:3000/YOUR_CODE
 ```
 
+The phone is a separate container, so you can also switch it off completely with `docker compose stop guest-device` and back on with `docker compose start guest-device`.
+
 Use the mode `losing-acknowledgements` to make the phone receive messages while every acknowledgement is lost.
 
 ### Configuration
 
-| Variable                  | Default   | Meaning                                                  |
-| ------------------------- | --------- | -------------------------------------------------------- |
-| `WORKER_POLL_INTERVAL_MS` | 1000      | How often the worker looks for due deliveries            |
-| `DELIVERY_TIMEOUT_MS`     | 5000      | How long one attempt may take                            |
-| `CLAIM_LEASE_MS`          | 30000     | How long a worker owns a job; at least twice the timeout |
-| `RETRY_INITIAL_DELAY_MS`  | 2000      | Backoff window after the first failure                   |
-| `RETRY_MAX_DELAY_MS`      | 60000     | Largest backoff window                                   |
-| `LOG_LEVEL`               | info      | Pino log level                                           |
-| `PORT`                    | 3000      | Booking API port (without Docker)                        |
-| `GUEST_DEVICE_PORT`       | 3001      | Guest device port (without Docker)                       |
-| `HOST`                    | 127.0.0.1 | Listening address (without Docker)                       |
-| `DATA_DIR`                | ./data    | Directory of the JSON files (without Docker)             |
+| Variable                  | Default               | Meaning                                                  |
+| ------------------------- | --------------------- | -------------------------------------------------------- |
+| `WORKER_POLL_INTERVAL_MS` | 1000                  | How often the worker looks for due deliveries            |
+| `DELIVERY_TIMEOUT_MS`     | 5000                  | How long one attempt may take                            |
+| `CLAIM_LEASE_MS`          | 30000                 | How long a worker owns a job; at least twice the timeout |
+| `RETRY_INITIAL_DELAY_MS`  | 2000                  | Backoff window after the first failure                   |
+| `RETRY_MAX_DELAY_MS`      | 60000                 | Largest backoff window                                   |
+| `LOG_LEVEL`               | info                  | Pino log level                                           |
+| `GUEST_DEVICE_URL`        | http://127.0.0.1:3001 | Where the booking service finds the phone                |
+| `PORT`                    | 3000, phone 3001      | Listening port (without Docker)                          |
+| `HOST`                    | 127.0.0.1             | Listening address (without Docker)                       |
+| `DATA_DIR`                | ./data                | Directory of the JSON files (without Docker)             |
 
-Invalid values stop the application at startup. The timing defaults favor a quick local demonstration: a retry is visible within seconds, a normal delivery finishes far below the timeout, and the lease is six times the timeout so a slow attempt can still record its result. They are not production recommendations.
+The phone reads only `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL`. Invalid values stop the program at startup. The timing defaults favor a quick local demonstration: a retry is visible within seconds, a normal delivery finishes far below the timeout, and the lease is six times the timeout so a slow attempt can still record its result. They are not production recommendations.
 
 ## API
 
@@ -116,18 +119,18 @@ flowchart LR
   device --> inbox[(guest-device.json)]
 ```
 
-| Directory                 | Responsibility                                                            |
-| ------------------------- | ------------------------------------------------------------------------- |
-| `src/domain`              | Bookings, code allocation and delivery-job transitions, as pure functions |
-| `src/application`         | Booking service, and the repository interfaces it depends on              |
-| `src/persistence`         | JSON implementations of those interfaces                                  |
-| `src/delivery`            | Worker, retry policy, and the channel to the guest                        |
-| `src/guest-device`        | The simulated phone, with its own HTTP server, protocol and file          |
-| `src/http`                | Routes, validation and error mapping of the booking API                   |
-| `src/shared`              | Atomic JSON file store and HTTP server setup, used by both sides          |
-| `src/composition-root.ts` | The only place that creates and connects concrete classes                 |
+| Directory                 | Responsibility                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------- |
+| `src/domain`              | Bookings, code allocation and delivery-job transitions, as pure functions                   |
+| `src/application`         | Booking service, and the repository interfaces it depends on                                |
+| `src/persistence`         | JSON implementations of those interfaces                                                    |
+| `src/delivery`            | Worker, retry policy, and the channel to the guest                                          |
+| `src/guest-device`        | The simulated phone: a separate program with its own server, protocol, file and entry point |
+| `src/http`                | Routes, validation and error mapping of the booking API                                     |
+| `src/shared`              | Atomic JSON file store, HTTP server setup and process startup, used by both programs        |
+| `src/composition-root.ts` | The only place that creates and connects the booking service's concrete classes             |
 
-The guest device runs in the same process for convenience only. The backend knows its URL and its message contract, and reaches it over real HTTP, so a dropped connection is a real dropped connection.
+The booking service and the phone run as separate processes, and as separate containers with separate volumes in Docker. The service knows only the phone's URL and message contract, so an unreachable phone is really unreachable. Both programs come from this repository and share the technical helpers in `src/shared`, but no state.
 
 ## Reliability
 
@@ -178,14 +181,14 @@ The network can deliver a message more than once: if an acknowledgement is lost,
 | Crash after claiming a job                          | The job is claimed again when the lease expires                          |
 | Guest offline, timeout or error response            | Retry with backoff                                                       |
 | Acknowledgement lost, or crash before it is stored  | Delivered again, and the device ignores the duplicate                    |
-| Damaged state file                                  | The application refuses to start and leaves the file untouched           |
+| Damaged state file                                  | The program refuses to start and leaves the file untouched               |
 
-Most of these are tested by injecting a failure or by rebuilding the application on the same directory. `test/e2e/process-crash.test.ts` is different: it kills the real process with `SIGKILL` and restarts it.
+Most of these are tested by injecting a failure or by rebuilding the application on the same directory. `test/e2e/process-crash.test.ts` is different: it kills the real service, and separately the real phone, with `SIGKILL` and restarts them.
 
 ### Persistence guarantees and limits
 
 - Every update goes through one in-process mutex. It writes a temporary file, flushes it, renames it over the old one, and flushes the directory. Readers see the old or the new document, never a partial one.
-- **Only one process may use the data directory.** The mutex does not reach across processes, so the service must not be scaled out.
+- **Only one process may use each file.** The mutex does not reach across processes, so the service must not be scaled out.
 - Every update rewrites the whole file, and every read parses it. This suits a small data set, not a large one.
 - If the final directory flush fails, the client gets an error although the booking was stored. Repeating the request is safe.
 - This is not database-level durability: there is no write-ahead log, no replication and no backup, and the result depends on the disk honoring the flush.
@@ -196,7 +199,7 @@ Most of these are tested by injecting a failure or by rebuilding the application
 - **Codes are generated in uppercase and looked up in either case**, so `a2b34` and `A2B34` are the same code.
 - **`guest` is an opaque contact identifier**, 1 to 254 characters. No real channel uses it, so its format is not checked.
 - **The confirmation is one HTTP message**, and a `200` response that contains its `messageId` is the acknowledgement. It means that the device stored the message, not that the guest read it.
-- **One simulated device receives the messages of all guests.** Its connectivity setting is not persisted, so it is online after a restart. Its inbox is persisted.
+- **One simulated device receives the messages of all guests.** Its connectivity setting is not persisted, so the phone is online after its own restart. Restarting the booking service does not affect it. Its inbox is persisted.
 - **The code is not a credential.** Anyone who knows or guesses it can read the booking. See below.
 
 ## NOT BUILT
@@ -221,16 +224,17 @@ How the work was divided:
 
 - **Direction.** The developer chose the architecture, the stack and the reliability rules after discussing them with ChatGPT. They are recorded in a detailed brief and in the standards in [CLAUDE.md](CLAUDE.md): JSON persistence with a mutex, a transactional outbox, claims with leases, Equal Jitter, and receiver-side deduplication.
 - **Generated by AI.** Claude Code wrote the source code, tests, Docker setup, dashboard and this document from that brief.
-- **Decisions made by Claude Code within the brief.** One type per delivery-job status, so that invalid field combinations do not compile. A separate HTTP server for the guest device, and connectivity simulated by closing sockets. No in-memory cache of the state. A minimum lease of twice the timeout. The delivery status endpoint. Case-insensitive lookup, because the challenge example uses a lowercase code and the brief asked for uppercase ones.
+- **Decisions made by Claude Code within the brief.** One type per delivery-job status, so that invalid field combinations do not compile. Connectivity simulated by closing sockets. No in-memory cache of the state. A minimum lease of twice the timeout. The delivery status endpoint. Case-insensitive lookup, because the challenge example uses a lowercase code and the brief asked for uppercase ones.
+- **Changed after the developer's review.** The guest device first ran inside the booking service's process. It is now a separate program and container.
 - **Verification by AI.** Claude Code ran the type check, lint, tests, coverage and builds, started the Compose environment, and operated the dashboard in a browser.
 - **Corrected along the way.** Tests that waited for an exact attempt number depended on timing and now wait for a minimum. The dashboard's connection control could keep showing a mode that the device no longer had.
 
 ## TIME SPENT
 
-About **1 hour 17 minutes** so far, against the four-hour limit:
+About **1 hour 30 minutes** so far, against the four-hour limit:
 
 | Work                                                                           | Time                     |
 | ------------------------------------------------------------------------------ | ------------------------ |
 | Design and written brief, by the developer with ChatGPT                        | about 1 hour             |
-| Implementation, tests, Docker verification and documentation, with Claude Code | about 17 minutes         |
+| Implementation, tests, Docker verification and documentation, with Claude Code | about 30 minutes         |
 | Review and manual testing, by the developer                                    | in progress, to be added |
