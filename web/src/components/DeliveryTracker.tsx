@@ -82,12 +82,16 @@ function recordRetry(
   known: readonly ScheduledRetry[],
   { attempts, nextAttemptAt }: DeliveryStatus,
 ): readonly ScheduledRetry[] {
-  const isNew = attempts > 0 && known.every((retry) => retry.attempt !== attempts);
-  if (nextAttemptAt === undefined || !isNew) {
+  const isKnown = known.some(
+    (retry) => retry.attempt === attempts && retry.nextAttemptAt === nextAttemptAt,
+  );
+  if (nextAttemptAt === undefined || attempts === 0 || isKnown) {
     return known;
   }
+  // A manual retry reschedules the wait that is already listed, so that entry is replaced.
+  const others = known.filter((retry) => retry.attempt !== attempts);
   const waitSeconds = Math.max(0, Math.round((Date.parse(nextAttemptAt) - Date.now()) / 1_000));
-  return [...known, { attempt: attempts, waitSeconds, nextAttemptAt }];
+  return [...others, { attempt: attempts, waitSeconds, nextAttemptAt }];
 }
 
 function formatTime(timestamp: string): string {

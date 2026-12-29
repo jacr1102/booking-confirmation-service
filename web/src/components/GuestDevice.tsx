@@ -31,14 +31,12 @@ export function GuestDevice({ api }: { readonly api: ApiClient }) {
     }
   };
 
-  const pollingError = connectivity.error ?? inbox.error;
-  const shownError =
-    error ?? (pollingError && `The phone is switched off or unreachable. ${pollingError}`);
+  const isUnreachable = connectivity.error !== undefined || inbox.error !== undefined;
 
   return (
     <section aria-labelledby="device-heading" className="device">
       <h2 id="device-heading">Guest’s phone (simulated)</h2>
-      <fieldset>
+      <fieldset disabled={isUnreachable}>
         <legend>Connection</legend>
         {MODES.map(({ mode, label }) => (
           <label key={mode} className="option">
@@ -52,9 +50,12 @@ export function GuestDevice({ api }: { readonly api: ApiClient }) {
           </label>
         ))}
       </fieldset>
-      {shownError !== undefined && <p role="alert">{shownError}</p>}
+      {error !== undefined && <p role="alert">{error}</p>}
+      {isUnreachable && <p role="alert">The phone is switched off or unreachable.</p>}
       <h3>Inbox</h3>
-      {inbox.data === undefined && <p>Loading…</p>}
+      {inbox.data === undefined && (
+        <p>{isUnreachable ? 'Not available while the phone is unreachable.' : 'Loading…'}</p>
+      )}
       {inbox.data?.length === 0 && <p>No confirmations received yet.</p>}
       <ul aria-label="Received confirmations">
         {inbox.data?.map((message) => (

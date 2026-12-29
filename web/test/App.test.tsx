@@ -140,8 +140,10 @@ describe('App', () => {
     render(<App api={api} />);
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'The phone is switched off or unreachable. Failed to fetch',
+      'The phone is switched off or unreachable.',
     );
+    expect(screen.getByText('Not available while the phone is unreachable.')).toBeDefined();
+    expect(screen.queryByText('Loading…')).toBeNull();
   });
 
   it('finds a booking by its confirmation code', async () => {
