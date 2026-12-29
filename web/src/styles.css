@@ -38,9 +38,8 @@ h3 {
   font-size: 1rem;
 }
 
-header p {
-  max-width: 60ch;
-  color: var(--muted);
+header {
+  margin-bottom: 1.5rem;
 }
 
 .columns {

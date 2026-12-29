@@ -18,10 +18,6 @@ export function App({ api }: { readonly api: ApiClient }) {
     <main>
       <header>
         <h1>Booking confirmations</h1>
-        <p>
-          Take the phone offline, create a booking, and watch the service retry until the phone
-          acknowledges the code.
-        </p>
       </header>
       <div className="columns">
         <div>
