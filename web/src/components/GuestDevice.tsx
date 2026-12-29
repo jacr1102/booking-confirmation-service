@@ -31,7 +31,9 @@ export function GuestDevice({ api }: { readonly api: ApiClient }) {
     }
   };
 
-  const shownError = error ?? connectivity.error ?? inbox.error;
+  const pollingError = connectivity.error ?? inbox.error;
+  const shownError =
+    error ?? (pollingError && `The phone is switched off or unreachable. ${pollingError}`);
 
   return (
     <section aria-labelledby="device-heading" className="device">

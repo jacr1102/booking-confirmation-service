@@ -97,11 +97,13 @@ describe('App', () => {
     expect(api.setConnectivity).toHaveBeenCalledExactlyOnceWith('offline');
   });
 
-  it('reports that the services are unreachable', async () => {
+  it('reports that the phone is unreachable', async () => {
     const api = createApi({ getInbox: () => Promise.reject(new Error('Failed to fetch')) });
     render(<App api={api} />);
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Failed to fetch');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The phone is switched off or unreachable. Failed to fetch',
+    );
   });
 
   it('finds a booking by its confirmation code', async () => {
