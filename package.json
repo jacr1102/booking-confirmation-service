@@ -1,0 +1,10 @@
+{
+  "name": "booking-confirmation-service",
+  "version": "1.0.0",
+  "description": "Booking confirmation service with a persistent outbox, retrying delivery worker and simulated guest device",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}
