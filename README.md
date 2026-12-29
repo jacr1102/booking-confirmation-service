@@ -1,5 +1,224 @@
 # Booking Confirmation Service
 
-Creates bookings and reliably delivers each confirmation code to the guest through a separate, asynchronous channel.
+`POST /bookings` stores a booking with a unique five-character confirmation code and returns without it. A background worker then delivers the code to the guest's (simulated) device and keeps retrying until the device acknowledges it. `GET /:code` resolves a code to its booking.
 
-Work in progress.
+**Contents:** [HOW TO RUN](#how-to-run) · [API](#api) · [Architecture](#architecture) · [Reliability](#reliability) · [ASSUMPTIONS](#assumptions) · [NOT BUILT](#not-built) · [AI LOG](#ai-log) · [TIME SPENT](#time-spent)
+
+## HOW TO RUN
+
+You only need Docker:
+
+```sh
+docker compose up --build
+```
+
+| URL                   | What it is                                                 |
+| --------------------- | ---------------------------------------------------------- |
+| http://localhost:8080 | Dashboard: create bookings, switch the phone off, watch it |
+| http://localhost:3000 | Booking API                                                |
+| http://localhost:3001 | Simulated guest device                                     |
+
+Run the type check, lint, tests and coverage in containers:
+
+```sh
+docker compose run --rm --build tests
+docker compose run --rm --build web-tests
+```
+
+State lives in the `app-data` volume and survives `docker compose down`. Delete it with `docker compose down -v`.
+
+### Without Docker
+
+Requires Node.js 22.18 or later (Docker uses 24 LTS).
+
+```sh
+npm ci
+npm run dev              # booking API and guest device, state in ./data
+npm test                 # or: npm run test:coverage, npm run typecheck, npm run lint
+
+cd web && npm ci         # optional dashboard, on http://localhost:5173
+npm run dev
+```
+
+### Try the interesting case
+
+```sh
+# 1. The guest's phone loses its connection
+curl -X PUT localhost:3001/connectivity -H 'content-type: application/json' -d '{"mode":"offline"}'
+
+# 2. The booking still succeeds at once, and the response has no code
+curl -X POST localhost:3000/bookings -H 'content-type: application/json' \
+  -d '{"reservationId":"R123","guest":"ana@example.com"}'
+
+# 3. The worker keeps retrying, waiting longer each time
+curl localhost:3000/bookings/R123/delivery
+
+# 4. The phone returns, and the confirmation arrives once
+curl -X PUT localhost:3001/connectivity -H 'content-type: application/json' -d '{"mode":"online"}'
+curl localhost:3001/messages
+
+# 5. Use the code from the previous response
+curl localhost:3000/A2B34
+```
+
+Use the mode `losing-acknowledgements` to make the phone receive messages while every acknowledgement is lost.
+
+### Configuration
+
+| Variable                  | Default   | Meaning                                                  |
+| ------------------------- | --------- | -------------------------------------------------------- |
+| `WORKER_POLL_INTERVAL_MS` | 1000      | How often the worker looks for due deliveries            |
+| `DELIVERY_TIMEOUT_MS`     | 5000      | How long one attempt may take                            |
+| `CLAIM_LEASE_MS`          | 30000     | How long a worker owns a job; at least twice the timeout |
+| `RETRY_INITIAL_DELAY_MS`  | 2000      | Backoff window after the first failure                   |
+| `RETRY_MAX_DELAY_MS`      | 60000     | Largest backoff window                                   |
+| `LOG_LEVEL`               | info      | Pino log level                                           |
+| `PORT`                    | 3000      | Booking API port (without Docker)                        |
+| `GUEST_DEVICE_PORT`       | 3001      | Guest device port (without Docker)                       |
+| `HOST`                    | 127.0.0.1 | Listening address (without Docker)                       |
+| `DATA_DIR`                | ./data    | Directory of the JSON files (without Docker)             |
+
+Invalid values stop the application at startup. The timing defaults favor a quick local demonstration: a retry is visible within seconds, a normal delivery finishes far below the timeout, and the lease is six times the timeout so a slow attempt can still record its result. They are not production recommendations.
+
+## API
+
+| Request                                 | Result                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST /bookings`                        | `201` created, `200` identical request repeated, `400` invalid, `409` same ID with different data |
+| `GET /:code`                            | `200` booking details, `400` malformed code, `404` unknown code                                   |
+| `GET /bookings/:reservationId/delivery` | `200` status, attempts and next retry, without the code; `404` unknown reservation                |
+| `GET /health`                           | `200` when the server is up                                                                       |
+
+`POST /bookings` can also answer `503` when no free code can be found. Every error has the same shape:
+
+```json
+{
+  "error": {
+    "code": "RESERVATION_CONFLICT",
+    "message": "This reservationId already exists with different booking data."
+  }
+}
+```
+
+The guest device offers `POST /messages` (used by the worker), `GET /messages` (what the guest sees), and `GET` and `PUT /connectivity`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  client([Client]) -->|POST /bookings, GET /:code| api[Booking API]
+  api --> service[Booking service]
+  service --> state[(booking-state.json<br/>bookings + delivery jobs)]
+  worker[Delivery worker] -->|claim, acknowledge, reschedule| state
+  worker -->|POST /messages| device[Guest device]
+  device -->|acknowledgement| worker
+  device --> inbox[(guest-device.json)]
+```
+
+| Directory                 | Responsibility                                                            |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `src/domain`              | Bookings, code allocation and delivery-job transitions, as pure functions |
+| `src/application`         | Booking service, and the repository interfaces it depends on              |
+| `src/persistence`         | JSON implementations of those interfaces                                  |
+| `src/delivery`            | Worker, retry policy, and the channel to the guest                        |
+| `src/guest-device`        | The simulated phone, with its own HTTP server, protocol and file          |
+| `src/http`                | Routes, validation and error mapping of the booking API                   |
+| `src/shared`              | Atomic JSON file store and HTTP server setup, used by both sides          |
+| `src/composition-root.ts` | The only place that creates and connects concrete classes                 |
+
+The guest device runs in the same process for convenience only. The backend knows its URL and its message contract, and reaches it over real HTTP, so a dropped connection is a real dropped connection.
+
+## Reliability
+
+### Creating a booking: transactional outbox
+
+The booking and its delivery job are written in **one atomic file replacement**, before the response is sent. There is no moment at which a booking exists without a job to deliver it, so a crash right after the write only delays the delivery.
+
+Code generation runs inside the same protected operation: a code is drawn with `node:crypto`, compared with all stored codes, and drawn again on a collision. After 100 collisions the request fails with `503`, which bounds the loop if the 36⁵ (about 60 million) codes are nearly used up.
+
+### Delivering it: claims and leases
+
+A job is `Pending`, `Processing` or `Acknowledged`.
+
+1. The worker claims the job that has been due the longest. The claim stores a unique token and a lease, and counts the attempt.
+2. The storage lock is released, and the message is sent. Its `messageId` is the job ID, so it is the same in every attempt.
+3. A valid acknowledgement makes the job `Acknowledged`, permanently. Anything else makes it `Pending` again with a stored `nextAttemptAt`.
+
+If the process dies during step 2 or 3, the lease expires and the job is claimed again. Only the current claim token may reschedule a job, so a late failure from an old claim cannot overwrite newer state. An acknowledgement is accepted from any claim, because it proves that the guest has the message.
+
+An expired claim can overlap with an attempt that is still running. That is safe because the receiver removes duplicates.
+
+### Retrying: exponential backoff with Equal Jitter
+
+`base = min(2 s × 2^(attempts − 1), 60 s)`, and the wait is `base / 2` plus a random part of the other half.
+
+| Failed attempt |     1 |     2 |     3 |      4 |       5 | 6 and later |
+| -------------- | ----: | ----: | ----: | -----: | ------: | ----------: |
+| Wait (seconds) | 1 – 2 | 2 – 4 | 4 – 8 | 8 – 16 | 16 – 32 |     30 – 60 |
+
+- **Exponential** growth reduces the load on a receiver that keeps failing.
+- **Jitter** spreads out deliveries that failed together, so they do not all return at the same moment.
+- **Equal** Jitter keeps half of the window fixed, which rules out an immediate retry. Full Jitter would not.
+- The **cap** keeps the wait short enough for a phone that comes back online.
+
+Retries never stop before an acknowledgement.
+
+### Receiving it once
+
+The network can deliver a message more than once: if an acknowledgement is lost, the sender cannot know that the message arrived. This is **at-least-once delivery with an idempotent receiver, not exactly-once delivery**. The device stores each `messageId` before it acknowledges, and it acknowledges a known ID again without showing it again. A known ID with different content is refused with `409`.
+
+### What happens when something fails
+
+| Failure                                             | Result                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------ |
+| Crash or write error before the booking is stored   | Nothing is stored, the client gets no success and can repeat the request |
+| Crash after storing, before the response            | Repeating the request returns the existing booking with `200`            |
+| Crash before delivery, or while waiting for a retry | The job and its schedule are read from disk after the restart            |
+| Crash after claiming a job                          | The job is claimed again when the lease expires                          |
+| Guest offline, timeout or error response            | Retry with backoff                                                       |
+| Acknowledgement lost, or crash before it is stored  | Delivered again, and the device ignores the duplicate                    |
+| Damaged state file                                  | The application refuses to start and leaves the file untouched           |
+
+Most of these are tested by injecting a failure or by rebuilding the application on the same directory. `test/e2e/process-crash.test.ts` is different: it kills the real process with `SIGKILL` and restarts it.
+
+### Persistence guarantees and limits
+
+- Every update goes through one in-process mutex. It writes a temporary file, flushes it, renames it over the old one, and flushes the directory. Readers see the old or the new document, never a partial one.
+- **Only one process may use the data directory.** The mutex does not reach across processes, so the service must not be scaled out.
+- Every update rewrites the whole file, and every read parses it. This suits a small data set, not a large one.
+- If the final directory flush fails, the client gets an error although the booking was stored. Repeating the request is safe.
+- This is not database-level durability: there is no write-ahead log, no replication and no backup, and the result depends on the disk honoring the flush.
+
+## ASSUMPTIONS
+
+- **`reservationId` identifies a booking.** An identical repeated request returns the original booking and creates no second code or delivery. The same ID with a different guest is a `409`.
+- **Codes are generated in uppercase and looked up in either case**, so `a2b34` and `A2B34` are the same code.
+- **`guest` is an opaque contact identifier**, 1 to 254 characters. No real channel uses it, so its format is not checked.
+- **The confirmation is one HTTP message**, and a `200` response that contains its `messageId` is the acknowledgement. It means that the device stored the message, not that the guest read it.
+- **One simulated device receives the messages of all guests.** Its connectivity setting is not persisted, so it is online after a restart. Its inbox is persisted.
+- **The code is not a credential.** Anyone who knows or guesses it can read the booking. See below.
+
+## NOT BUILT
+
+Left out on purpose, with what production would need:
+
+- **Authentication, authorization and TLS.** `GET /:code` returns the guest's contact to anyone with a five-character code. Production needs a second factor such as the guest's last name, rate limiting against guessing, and less data in the response.
+- **Several instances.** That needs a database with transactions and a unique index on the code. The claim and lease design carries over, for example with `SELECT … FOR UPDATE SKIP LOCKED`.
+- **Real channels** such as email, SMS or push, with signed messages. `DeliveryChannel` is the interface to implement.
+- **Parallel deliveries.** One worker sends one message at a time, so a device that hangs delays the others by up to the timeout. The oldest due job goes first, so none is starved.
+- **Expiry, alerts and metrics** for deliveries that stay unacknowledged for a long time, and removal of old records.
+- **Encryption at rest.** The JSON files contain guest contacts and codes in plain text.
+
+## AI LOG
+
+This project was built with Claude (Anthropic) through Claude Code.
+
+- **Direction.** The developer chose the architecture, the stack and the reliability rules, and wrote them down as a detailed brief and as the standards in [CLAUDE.md](CLAUDE.md): JSON persistence with a mutex, a transactional outbox, claims with leases, Equal Jitter, and receiver-side deduplication.
+- **Generated by AI.** Claude wrote the source code, tests, Docker setup, dashboard and this document from that brief.
+- **Decisions made by AI within the brief.** One type per delivery-job status, so that invalid field combinations do not compile. A separate HTTP server for the guest device, and connectivity simulated by closing sockets. No in-memory cache of the state. A minimum lease of twice the timeout. The delivery status endpoint. Case-insensitive lookup, because the challenge example uses a lowercase code and the brief asked for uppercase ones.
+- **Verification by AI.** Claude ran the type check, lint, tests, coverage and builds, started the Compose environment, and operated the dashboard in a browser.
+- **Corrected along the way.** Tests that waited for an exact attempt number depended on timing and now wait for a minimum. The dashboard's connection control could keep showing a mode that the device no longer had.
+
+## TIME SPENT
+
+_To be completed by the developer before submission, within the four-hour limit._
