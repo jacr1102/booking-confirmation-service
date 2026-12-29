@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger } from 'fastify';
+import type { Logger } from 'pino';
 import type { ClaimedDelivery, DeliveryJobRepository } from '../application/ports.ts';
 import type { WorkerConfig } from '../config/config.ts';
 import type { Clock } from '../shared/clock.ts';
@@ -13,7 +13,7 @@ export interface DeliveryWorkerDependencies {
   readonly retryPolicy: RetryPolicy;
   readonly clock: Clock;
   readonly generateId: () => string;
-  readonly logger: FastifyBaseLogger;
+  readonly logger: Logger;
 }
 
 /**
@@ -25,7 +25,7 @@ export interface DeliveryWorkerDependencies {
  */
 export class DeliveryWorker {
   private readonly dependencies: DeliveryWorkerDependencies;
-  private readonly logger: FastifyBaseLogger;
+  private readonly logger: Logger;
   private state: 'idle' | 'running' | 'stopped' = 'idle';
   private pollTimer: NodeJS.Timeout | undefined;
   private currentCycle: Promise<void> = Promise.resolve();
@@ -98,7 +98,7 @@ export class DeliveryWorker {
   private async scheduleRetry(
     { job }: ClaimedDelivery,
     error: unknown,
-    logger: FastifyBaseLogger,
+    logger: Logger,
   ): Promise<void> {
     const { clock, deliveryJobs, retryPolicy } = this.dependencies;
     const nextAttemptAt = new Date(
