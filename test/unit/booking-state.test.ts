@@ -34,6 +34,8 @@ describe('isBookingState', () => {
     ['malformed bookings', state([{ ...booking, confirmationCode: 'abc' }], [pending])],
     ['a job that is not an object', state([booking], ['job'])],
     ['an unknown job status', state([booking], [{ ...pending, status: 'Failed' }])],
+    ['a negative attempt count', state([booking], [{ ...pending, attempts: -1 }])],
+    ['a fractional attempt count', state([booking], [{ ...pending, attempts: 1.5 }])],
     ['a pending job without a schedule', state([booking], [{ ...base, status: 'Pending' }])],
     ['a booking without a delivery job', state([booking], [])],
     ['a job for an unknown booking', state([booking], [{ ...pending, reservationId: 'R2' }])],

@@ -49,12 +49,16 @@ function isBooking(value: unknown): value is Booking {
   );
 }
 
+function isAttemptCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
 function isDeliveryJob(value: unknown): value is DeliveryJob {
   if (
     !isRecord(value) ||
     typeof value['id'] !== 'string' ||
     typeof value['reservationId'] !== 'string' ||
-    !Number.isInteger(value['attempts'])
+    !isAttemptCount(value['attempts'])
   ) {
     return false;
   }
