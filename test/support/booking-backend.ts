@@ -10,7 +10,7 @@ import { openRepositories } from './repositories.ts';
 
 export const silentLogger = pino({ level: 'silent' });
 
-export const SAMPLE_BOOKING = { reservationId: 'R123', guest: 'jonathan@example.com' };
+export const SAMPLE_BOOKING = { reservationId: 'R123', guest: 'jc@example.com' };
 
 interface BackendOptions {
   readonly clock?: FakeClock;

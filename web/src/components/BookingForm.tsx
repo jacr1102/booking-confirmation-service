@@ -8,7 +8,7 @@ interface BookingFormProps {
 
 export function BookingForm({ api, onCreated }: BookingFormProps) {
   const [reservationId, setReservationId] = useState('R123');
-  const [guest, setGuest] = useState('jonathan@example.com');
+  const [guest, setGuest] = useState('jc@example.com');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [response, setResponse] = useState<CreatedBooking>();
   const [error, setError] = useState<string>();

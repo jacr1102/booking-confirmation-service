@@ -5,7 +5,7 @@ import type { ApiClient, DeliveryStatus } from '../src/api.ts';
 import { App } from '../src/App.tsx';
 
 const CREATED_AT = '2030-01-01T00:00:00.000Z';
-const booking = { reservationId: 'R123', guest: 'jonathan@example.com', createdAt: CREATED_AT };
+const booking = { reservationId: 'R123', guest: 'jc@example.com', createdAt: CREATED_AT };
 const message = {
   messageId: 'delivery-1',
   reservationId: 'R123',
@@ -45,7 +45,7 @@ describe('App', () => {
     expect(status.textContent).not.toContain('confirmationCode');
     expect(api.createBooking).toHaveBeenCalledWith({
       reservationId: 'R123',
-      guest: 'jonathan@example.com',
+      guest: 'jc@example.com',
     });
   });
 
@@ -112,7 +112,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Find booking' }));
 
     const details = await screen.findByLabelText('Booking details');
-    expect(details.textContent).toContain('jonathan@example.com');
+    expect(details.textContent).toContain('jc@example.com');
     await waitFor(() => {
       expect(api.findBooking).toHaveBeenCalledWith('a2b34');
     });

@@ -39,7 +39,7 @@ export async function seedBooking(
   await bookings.createIfAbsent(reservationId, () => ({
     booking: {
       reservationId,
-      guest: 'jonathan@example.com',
+      guest: 'jc@example.com',
       confirmationCode: `AAAA${number}`,
       createdAt: new Date(TEST_EPOCH).toISOString(),
     },

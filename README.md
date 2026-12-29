@@ -48,7 +48,7 @@ curl -X PUT localhost:3001/connectivity -H 'content-type: application/json' -d '
 
 # 2. The booking still succeeds at once, and the response has no code
 curl -X POST localhost:3000/bookings -H 'content-type: application/json' \
-  -d '{"reservationId":"R123","guest":"jonathan@example.com"}'
+  -d '{"reservationId":"R123","guest":"jc@example.com"}'
 
 # 3. The worker keeps retrying, waiting longer each time
 curl localhost:3000/bookings/R123/delivery

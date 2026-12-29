@@ -96,7 +96,7 @@ describe('POST /bookings', () => {
 
     const responses = await Promise.all(
       Array.from({ length: 30 }, (_, index) =>
-        post(backend, { reservationId: `R${index}`, guest: 'jonathan@example.com' }),
+        post(backend, { reservationId: `R${index}`, guest: 'jc@example.com' }),
       ),
     );
 
@@ -151,7 +151,7 @@ describe('POST /bookings', () => {
 
   it.each([
     ['a missing guest', { reservationId: 'R1' }],
-    ['a missing reservationId', { guest: 'jonathan@example.com' }],
+    ['a missing reservationId', { guest: 'jc@example.com' }],
     ['an empty reservationId', { ...SAMPLE_BOOKING, reservationId: '' }],
     ['a reservationId with spaces', { ...SAMPLE_BOOKING, reservationId: 'R 1' }],
     ['a blank guest', { ...SAMPLE_BOOKING, guest: '   ' }],
