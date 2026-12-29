@@ -57,8 +57,9 @@ curl localhost:3000/bookings/R123/delivery
 curl -X PUT localhost:3001/connectivity -H 'content-type: application/json' -d '{"mode":"online"}'
 curl localhost:3001/messages
 
-# 5. Use the code from the previous response
-curl localhost:3000/A2B34
+# 5. Look up the booking. Codes are random, so replace YOUR_CODE with the
+#    confirmationCode that the phone received in step 4
+curl localhost:3000/YOUR_CODE
 ```
 
 Use the mode `losing-acknowledgements` to make the phone receive messages while every acknowledgement is lost.
