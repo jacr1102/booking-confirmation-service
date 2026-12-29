@@ -15,6 +15,7 @@ export interface DeliveryStatus {
   readonly reservationId: string;
   readonly status: 'Pending' | 'Processing' | 'Acknowledged';
   readonly attempts: number;
+  readonly needsAttention: boolean;
   readonly nextAttemptAt?: string;
   readonly acknowledgedAt?: string;
 }
@@ -33,6 +34,8 @@ export interface ApiClient {
   readonly createBooking: (request: BookingRequest) => Promise<CreatedBooking>;
   readonly findBooking: (code: string) => Promise<BookingDetails>;
   readonly getDelivery: (reservationId: string) => Promise<DeliveryStatus>;
+  readonly getDeliveriesNeedingAttention: () => Promise<readonly DeliveryStatus[]>;
+  readonly retryDelivery: (reservationId: string) => Promise<DeliveryStatus>;
   readonly getInbox: () => Promise<readonly ReceivedMessage[]>;
   readonly getConnectivity: () => Promise<ConnectivityMode>;
   readonly setConnectivity: (mode: ConnectivityMode) => Promise<ConnectivityMode>;
@@ -43,6 +46,9 @@ export const apiClient: ApiClient = {
   findBooking: (code) => send('GET', `/api/${encodeURIComponent(code)}`),
   getDelivery: (reservationId) =>
     send('GET', `/api/bookings/${encodeURIComponent(reservationId)}/delivery`),
+  getDeliveriesNeedingAttention: () => send('GET', '/api/deliveries/needing-attention'),
+  retryDelivery: (reservationId) =>
+    send('POST', `/api/bookings/${encodeURIComponent(reservationId)}/delivery/retry`),
   getInbox: () => send('GET', '/device/messages'),
   getConnectivity: async () =>
     (await send<{ mode: ConnectivityMode }>('GET', '/device/connectivity')).mode,

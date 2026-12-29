@@ -13,13 +13,28 @@ const message = {
   receivedAt: CREATED_AT,
 };
 
+const flaggedDelivery: DeliveryStatus = {
+  reservationId: 'R900',
+  status: 'Pending',
+  attempts: 10,
+  needsAttention: true,
+  nextAttemptAt: CREATED_AT,
+};
+
 function createApi(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     createBooking: vi.fn(() => Promise.resolve(booking)),
     findBooking: vi.fn(() => Promise.resolve({ ...booking, confirmationCode: 'A2B34' })),
     getDelivery: vi.fn(() =>
-      Promise.resolve<DeliveryStatus>({ reservationId: 'R123', status: 'Pending', attempts: 0 }),
+      Promise.resolve<DeliveryStatus>({
+        reservationId: 'R123',
+        status: 'Pending',
+        attempts: 0,
+        needsAttention: false,
+      }),
     ),
+    getDeliveriesNeedingAttention: vi.fn(() => Promise.resolve([])),
+    retryDelivery: vi.fn(() => Promise.resolve(flaggedDelivery)),
     getInbox: vi.fn(() => Promise.resolve([])),
     getConnectivity: vi.fn(() => Promise.resolve('online' as const)),
     setConnectivity: vi.fn((mode) => Promise.resolve(mode)),
@@ -66,6 +81,7 @@ describe('App', () => {
           reservationId: 'R123',
           status: 'Pending',
           attempts: 2,
+          needsAttention: false,
           nextAttemptAt: new Date(Date.now() + 4_000).toISOString(),
         }),
     });
@@ -77,6 +93,28 @@ describe('App', () => {
     expect(within(retries).getByRole('listitem').textContent).toMatch(
       /Attempt 2 failed.*about 4 s later/,
     );
+  });
+
+  it('lists a delivery that needs attention and retries it on request', async () => {
+    const api = createApi({
+      getDeliveriesNeedingAttention: () => Promise.resolve([flaggedDelivery]),
+      getDelivery: () => Promise.resolve(flaggedDelivery),
+    });
+    render(<App api={api} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry now' }));
+
+    expect(screen.getByRole('heading', { name: 'R900' })).toBeDefined();
+    expect(api.retryDelivery).toHaveBeenCalledExactlyOnceWith('R900');
+  });
+
+  it('offers no manual retry while a delivery is still within its normal attempts', async () => {
+    render(<App api={createApi()} />);
+
+    await createBooking();
+
+    await screen.findByText('Pending');
+    expect(screen.queryByRole('button', { name: 'Retry now' })).toBeNull();
   });
 
   it('shows confirmations from the guest device only', async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { ApiClient, DeliveryStatus } from '../api.ts';
+import { toErrorMessage, type ApiClient, type DeliveryStatus } from '../api.ts';
 import { usePolling } from '../use-polling.ts';
 
 interface ScheduledRetry {
@@ -21,7 +21,23 @@ export function DeliveryTracker({ api, reservationId }: DeliveryTrackerProps) {
     setRetries((known) => recordRetry(known, delivery));
     return delivery;
   }, [api, reservationId]);
-  const { data: delivery, error } = usePolling(load);
+  const { data: delivery, error: pollingError } = usePolling(load);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string>();
+
+  const retryNow = async (): Promise<void> => {
+    setIsRetrying(true);
+    setRetryError(undefined);
+    try {
+      await api.retryDelivery(reservationId);
+    } catch (failure) {
+      setRetryError(toErrorMessage(failure));
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
+  const error = retryError ?? pollingError;
 
   return (
     <li className="delivery">
@@ -36,6 +52,17 @@ export function DeliveryTracker({ api, reservationId }: DeliveryTrackerProps) {
           {delivery.acknowledgedAt !== undefined &&
             `, acknowledged at ${formatTime(delivery.acknowledgedAt)}`}
         </p>
+      )}
+      {delivery?.needsAttention === true && (
+        <div className="attention">
+          <p>
+            <strong>Needs attention.</strong> The phone has not acknowledged this confirmation.
+            Retries continue automatically.
+          </p>
+          <button type="button" disabled={isRetrying} onClick={() => void retryNow()}>
+            {isRetrying ? 'Requesting…' : 'Retry now'}
+          </button>
+        </div>
       )}
       {retries.length > 0 && (
         <ol aria-label={`Retries for ${reservationId}`}>

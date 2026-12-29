@@ -156,6 +156,18 @@ dd {
   background: #c6f0dc;
 }
 
+.attention {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  background: #fdecea;
+  border: 1px solid #ab091e;
+  border-radius: 0.5rem;
+}
+
+.delivery .attention p {
+  margin-bottom: 0.5rem;
+}
+
 .message {
   margin-bottom: 0.5rem;
   padding: 0.75rem;
