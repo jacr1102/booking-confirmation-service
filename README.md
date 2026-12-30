@@ -87,6 +87,8 @@ The phone reads only `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL`. Invalid values 
 
 ## API
 
+### Booking service, port 3000
+
 | Request                                        | Result                                                                                                           |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `POST /bookings`                               | `201` created, `200` identical request repeated, `400` invalid, `409` same ID with different data                |
@@ -96,7 +98,9 @@ The phone reads only `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL`. Invalid values 
 | `GET /deliveries/needing-attention`            | `200` unacknowledged deliveries with 10 or more failed attempts                                                  |
 | `GET /health`                                  | `200` when the server is up                                                                                      |
 
-`POST /bookings` can also answer `503` when no free code can be found. Every error has the same shape:
+`POST /bookings` also answers `503` if no unused confirmation code is found after 100 random draws, which only happens when nearly all codes are taken.
+
+Every error has the same shape. For example, this is the `409` for a `reservationId` that already exists with a different guest:
 
 ```json
 {
@@ -107,7 +111,16 @@ The phone reads only `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL`. Invalid values 
 }
 ```
 
-The guest device offers `POST /messages` (used by the worker), `GET /messages` (what the guest sees), and `GET` and `PUT /connectivity`.
+### Simulated phone, port 3001
+
+The phone is a separate program and container. It plays the part of an app on the guest's device.
+
+| Request             | Purpose                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POST /messages`    | The worker delivers a confirmation here, like a webhook. `200` with the `messageId` is the acknowledgement |
+| `GET /messages`     | The inbox: what the guest sees                                                                             |
+| `GET /connectivity` | The current mode: `online`, `offline` or `losing-acknowledgements`                                         |
+| `PUT /connectivity` | Changes the mode. It exists only for the simulation, and the dashboard's connection options use it         |
 
 ## Architecture
 
