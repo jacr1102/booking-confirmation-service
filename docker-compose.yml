@@ -1,0 +1,68 @@
+services:
+  # Booking API and delivery worker.
+  # The JSON file supports a single process only: do not scale this service.
+  api:
+    build:
+      context: .
+      target: runtime
+    image: booking-confirmation-service
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      # Not a startup dependency: the service must work while the phone is unreachable.
+      GUEST_DEVICE_URL: http://guest-device:3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      DELIVERY_TIMEOUT_MS: ${DELIVERY_TIMEOUT_MS:-5000}
+      CLAIM_LEASE_MS: ${CLAIM_LEASE_MS:-30000}
+      RETRY_INITIAL_DELAY_MS: ${RETRY_INITIAL_DELAY_MS:-2000}
+      RETRY_MAX_DELAY_MS: ${RETRY_MAX_DELAY_MS:-60000}
+    volumes:
+      - api-data:/app/data
+    restart: unless-stopped
+
+  # The simulated phone. Stop it to see deliveries wait: docker compose stop guest-device
+  guest-device:
+    build:
+      context: .
+      target: runtime
+    image: booking-confirmation-guest-device
+    command: ['node', 'dist/guest-device/main.js']
+    ports:
+      - '127.0.0.1:3001:3001'
+    environment:
+      PORT: 3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - guest-device-data:/app/data
+    restart: unless-stopped
+
+  # Optional dashboard. It only talks to the two HTTP APIs above.
+  web:
+    build:
+      context: web
+      target: runtime
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+      guest-device:
+        condition: service_healthy
+    restart: unless-stopped
+
+  tests:
+    build:
+      context: .
+      target: test
+    profiles: [test]
+
+  web-tests:
+    build:
+      context: web
+      target: test
+    profiles: [test]
+
+volumes:
+  api-data:
+  guest-device-data:
