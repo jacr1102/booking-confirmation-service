@@ -258,12 +258,4 @@ How the work was divided:
 
 ## TIME SPENT
 
-About **2 hours 55 minutes** so far, against the four-hour limit:
-
-| Work                                                                                                   | Time                    |
-| ------------------------------------------------------------------------------------------------------ | ----------------------- |
-| Design and written brief, by the developer with ChatGPT                                                | about 1 hour            |
-| Implementation with Claude Code, alongside the developer's testing, feedback and the resulting changes | about 1 hour 55 minutes |
-| Final manual review of the pull request, by the developer                                              | pending, to be added    |
-
-The second row is elapsed time from start to finish, with few pauses. Claude Code was working for roughly 40 of those minutes.
+About 3 hours 40 minutes, within the four-hour limit.
